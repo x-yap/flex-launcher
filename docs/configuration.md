@@ -371,6 +371,33 @@ Default: 100%
 ## Creating Menus
 At least one menu must be defined in the configuration file, and the title must match the `DefaultMenu` setting value. The title of a menu is its section name. Any title may be used that is not reserved for another section, such as "Settings", "Gamepad", etc. The entries of the menu are implemented as key=value pairs. The name of the key will be ignored by the program, and is therefore arbtrary. However, it is recommended to pick something intutitive such as Entry1, Entry2, Entry3, etc. The entry information is contained in the value.
 
+### Per-menu grids
+
+Set both `Columns` and `Rows` inside a menu to override the global layout.
+Columns are limited by `MaxButtons`. Rows may be 1 through 3 and are
+reduced if the tiles would extend beyond the display. Without a valid pair
+the menu inherits the global layout. For example, keep other menus in one
+row and display up to twelve items per page in Media:
+
+```ini
+[Layout]
+MaxButtons=8
+Rows=1
+
+[Media]
+Columns=4
+Rows=3
+Entry1=Movies;movies.png;:submenu Movies
+Entry2=Music;music.png;:submenu Music
+Entry3=Back;back.png;:back
+```
+
+Short rows are centered. Up and Down move to the closest column, crossing
+pages as needed. With `WrapEntries`, the top and bottom rows are neighbors.
+Gamepads can bind `:up` and `:down` to the D-pad or vertical stick.
+
+### Entry values
+
 Each entry value contains 3 parts of information in order: the title, the icon image path, and the command to run when the button is clicked. These are delimited by semicolons:
 ```ini
 Entry=title;icon_path;command
@@ -434,7 +461,7 @@ Move the highlight cursor right. With multiple rows, moving right from the last 
 Move the highlight cursor up one row. From the top row, the previous page is loaded and the cursor moves to the bottom row of that page in the same column. Does nothing if `Rows` is 1.
 
 #### :down
-Move the highlight cursor down one row. From the bottom row, the next page is loaded and the cursor moves to the top row of that page in the same column. If the row below is a partial row that has no entry in the current column, the last entry of the page is selected. Does nothing if `Rows` is 1.
+Move the highlight cursor down one row. From the bottom row, the next page is loaded and the cursor moves to the top row of that page in the same column. On a short row the nearest tile is selected. Does nothing if `Rows` is 1.
 
 #### :select
 Press enter on the current selection. This special command is only available as a gamepad or hotkey command, it is forbidden for menu entries.
