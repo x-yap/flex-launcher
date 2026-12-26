@@ -221,6 +221,9 @@ static void init_sdl()
         log_fatal("Could not initialize SDL\n%s", SDL_GetError());
 
     SDL_GetDesktopDisplayMode(0, &display_mode);
+    // Virtual displays may report an unknown refresh rate.
+    if (display_mode.refresh_rate <= 0)
+        display_mode.refresh_rate = 60;
     geo.screen_width = display_mode.w;
     geo.screen_height = display_mode.h;
     refresh_period = 1000 / (Uint32) display_mode.refresh_rate;
