@@ -158,6 +158,8 @@ typedef struct entry {
 typedef struct menu {
     char         *name;
     unsigned int num_entries;
+    unsigned int columns;
+    unsigned int rows;
     bool         rendered;
     unsigned int page;
     unsigned int highlight_position;

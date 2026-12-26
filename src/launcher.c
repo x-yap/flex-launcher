@@ -10,6 +10,7 @@
 #include <SDL_thread.h>
 #include "launcher.h"
 #include <launcher_config.h>
+#include "grid.h"
 #include "image.h"
 #include "util.h"
 #include "debug.h"
@@ -32,11 +33,9 @@ static void calculate_button_geometry(Entry *entry, int buttons);
 static void render_buttons(Menu *menu);
 static void update_highlight(void);
 static void load_page(unsigned int page, unsigned int position);
-static void load_last_page(unsigned int column);
 static void move_left(void);
 static void move_right(void);
-static void move_up(void);
-static void move_down(void);
+static void move_row(int direction);
 static void load_submenu(const char *submenu);
 static void load_back_menu(Menu *menu);
 static void draw_screen(void);
@@ -200,7 +199,7 @@ Uint32 repeat_period;
 // A function to get the number of entries that fit on one page of a menu
 static inline unsigned int page_size(void)
 {
-    return config.rows * config.max_buttons;
+    return current_menu->rows * current_menu->columns;
 }
 
 // A function to initialize SDL
@@ -437,10 +436,10 @@ static void handle_keypress(SDL_Keysym *key)
         move_right();
 
     // Up and down are only reserved when there are multiple rows, otherwise they remain available as hotkeys
-    else if (key->sym == SDLK_UP && config.rows > 1)
-        move_up();
-    else if (key->sym == SDLK_DOWN && config.rows > 1)
-        move_down();
+    else if (key->sym == SDLK_UP && current_menu->rows > 1)
+        move_row(-1);
+    else if (key->sym == SDLK_DOWN && current_menu->rows > 1)
+        move_row(1);
     else if (key->sym == SDLK_RETURN) {
         log_debug("Selected Entry:\n"
             "Title: %s\n"
@@ -640,15 +639,15 @@ static int load_menu_by_name(const char *menu_name, bool set_back_menu, bool res
 }
 
 // A function to calculate the layout of the buttons on the current page.
-// Entries fill the page row by row, all rows share the same column positions.
+// Entries fill the page row by row, center each row independently.
 static void calculate_button_geometry(Entry *entry, int buttons)
 {
-    int columns = MIN(buttons, (int) config.max_buttons);
+    int columns = MIN(buttons, (int) current_menu->columns);
 
     // A menu that only needs one row is laid out as a single row, even if
     // more rows are configured. The number of rows is fixed for the whole
     // menu so the buttons don't jump around when changing pages
-    int rows = MIN((int) config.rows, (int) DIV_ROUND_UP(current_menu->num_entries, config.max_buttons));
+    int rows = MIN((int) current_menu->rows, (int) DIV_ROUND_UP(current_menu->num_entries, current_menu->columns));
     int button_height = config.icon_size + config.title_padding + geo.font_height;
     int grid_height = rows*button_height + (rows - 1)*config.row_spacing;
 
@@ -672,7 +671,9 @@ static void calculate_button_geometry(Entry *entry, int buttons)
 
     // Assign values to entries
     for (int i = 0; i < geo.num_buttons; i++) {
-            entry->icon_rect.x = geo.x_margin + (i % columns)*geo.x_advance;
+            int row_size = MIN(columns, buttons - (i / columns)*columns);
+            int inset = (columns - row_size)*geo.x_advance / 2;
+            entry->icon_rect.x = geo.x_margin + inset + (i % columns)*geo.x_advance;
             entry->icon_rect.y = geo.y_margin + (i / columns)*geo.y_advance;
             entry->icon_rect.w = config.icon_size;
             entry->icon_rect.h = config.icon_size;
@@ -711,23 +712,6 @@ static void load_page(unsigned int page, unsigned int position)
     current_entry = advance_entries(root, (int) position, DIRECTION_RIGHT);
     calculate_button_geometry(root, (int) buttons);
     update_highlight();
-}
-
-// A function to show the last page of the current menu and select the entry in the
-// bottom-most row that is in the given column (or the nearest entry if that column is empty)
-static void load_last_page(unsigned int column)
-{
-    unsigned int per_page = page_size();
-    unsigned int num_pages = DIV_ROUND_UP(current_menu->num_entries, per_page);
-    unsigned int buttons = current_menu->num_entries - (num_pages - 1)*per_page;
-    unsigned int columns = MIN(buttons, config.max_buttons);
-    unsigned int last_row = (buttons - 1) / columns;
-    unsigned int position = last_row*columns + column;
-
-    // Column is missing in the partial last row, use the row above
-    if (position > buttons - 1 && last_row > 0)
-        position -= columns;
-    load_page(num_pages - 1, position);
 }
 
 // A function to render all buttons (icon and text) for a menu
@@ -788,56 +772,16 @@ static void move_right()
         load_page(0, 0);
 }
 
-// A function to move the selection up one row
-static void move_up()
+// Map a column to the closest tile in a centered row, including across pages.
+static void move_row(int direction)
 {
-    unsigned int columns = (unsigned int) geo.num_columns;
-    unsigned int position = current_menu->highlight_position;
-
-    // Move up within the page
-    if (position >= columns) {
-        current_menu->highlight_position -= columns;
-        current_entry = advance_entries(current_entry, (int) columns, DIRECTION_LEFT);
-        update_highlight();
-    }
-
-    // In the top row: go to the bottom row of the previous page, same column
-    else if (current_menu->page > 0)
-        load_page(current_menu->page - 1, page_size() - config.max_buttons + position);
-
-    // If user has the wrap entries setting, go to the bottom of the last page
-    else if (config.wrap_entries)
-        load_last_page(position);
-}
-
-// A function to move the selection down one row
-static void move_down()
-{
-    unsigned int columns = (unsigned int) geo.num_columns;
-    unsigned int position = current_menu->highlight_position;
-    unsigned int buttons = (unsigned int) geo.num_buttons;
-
-    // Move down within the page
-    if (position + columns < buttons) {
-        current_menu->highlight_position += columns;
-        current_entry = advance_entries(current_entry, (int) columns, DIRECTION_RIGHT);
-        update_highlight();
-    }
-
-    // There is a partial row below with no entry in this column: select its last entry
-    else if (position / columns < (buttons - 1) / columns) {
-        current_entry = advance_entries(current_entry, (int) (buttons - 1 - position), DIRECTION_RIGHT);
-        current_menu->highlight_position = buttons - 1;
-        update_highlight();
-    }
-
-    // In the bottom row: go to the top row of the next page, same column
-    else if ((current_menu->page + 1)*page_size() < current_menu->num_entries)
-        load_page(current_menu->page + 1, position % columns);
-
-    // If user has the wrap entries setting, go to the top of the first page
-    else if (config.wrap_entries)
-        load_page(0, position % columns);
+    unsigned int columns = current_menu->columns;
+    unsigned int count = current_menu->num_entries;
+    unsigned int index = current_menu->page*page_size() + current_menu->highlight_position;
+    unsigned int target = grid_neighbor(index, count, columns, direction, config.wrap_entries);
+    if (target == index)
+        return;
+    load_page(target / page_size(), target % page_size());
 }
 
 // A function to load a submenu
@@ -944,12 +888,12 @@ static void execute_command(const char *command)
         else if (!strcmp(special_command, SCMD_RIGHT))
             move_right();
         else if (!strcmp(special_command, SCMD_UP)) {
-            if (config.rows > 1)
-                move_up();
+            if (current_menu->rows > 1)
+                move_row(-1);
         }
         else if (!strcmp(special_command, SCMD_DOWN)) {
-            if (config.rows > 1)
-                move_down();
+            if (current_menu->rows > 1)
+                move_row(1);
         }
         else if (!strcmp(special_command, SCMD_SELECT))
             execute_command(current_entry->cmd);

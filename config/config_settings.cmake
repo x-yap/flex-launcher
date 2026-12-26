@@ -2,6 +2,7 @@
 set(SETTING_DEFAULT_MENU "DefaultMenu")
 set(SETTING_MAX_BUTTONS "MaxButtons")
 set(SETTING_ROWS "Rows")
+set(SETTING_COLUMNS "Columns")
 set(SETTING_VSYNC "VSync")
 set(SETTING_FPS_LIMIT "FPSLimit")
 set(SETTING_APPLICATION_TIMEOUT "ApplicationTimeout")

@@ -431,6 +431,19 @@ int config_handler(void *user, const char *section, const char *name, const char
             }
         }
 
+        // Grid dimensions are optional and scoped to this menu.
+        if ((MATCH(name, SETTING_COLUMNS) || MATCH(name, SETTING_ROWS)) && !strchr(value, ';')) {
+            char *end;
+            long n = strtol(value, &end, 10);
+            if (*end == 0 && n > 0) {
+                if (MATCH(name, SETTING_COLUMNS) && n <= 65535)
+                    menu->columns = (unsigned int) n;
+                else if (MATCH(name, SETTING_ROWS) && n <= MAX_ROWS)
+                    menu->rows = (unsigned int) n;
+            }
+            return 0;
+        }
+
         // Parse entry line for title, icon path, command
         char *string = (char*) value;
         char *token;
@@ -1097,6 +1110,21 @@ void validate_settings(Geometry *geo)
             );
             config.highlight_vpadding = vpadding;
         }
+    }
+
+    // Resolve each menu independently. Never shrink another menu's padding.
+    for (Menu *m = config.first_menu; m != NULL; m = m->next) {
+        if (!m->columns || !m->rows) {
+            m->columns = config.max_buttons;
+            m->rows = config.rows;
+            continue;
+        }
+        if (m->columns > config.max_buttons)
+            m->columns = config.max_buttons;
+        int padding = config.highlight ? config.highlight_vpadding : 0;
+        while (m->rows > 1 && calculate_height((int) m->rows, button_height,
+               config.row_spacing, padding) > geo->screen_height)
+            m->rows--;
     }
 
     // Max highlight outline
