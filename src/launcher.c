@@ -445,7 +445,7 @@ static void prepare_footer(void)
     int height;
     footer.label = render_text_texture(label && *label ? label : "Back",
                                        &title_info, &footer.text, &height);
-    int width = footer.text.w + config.icon_size / 2;
+    int width = footer.text.w + footer.text.h + config.icon_size / 2;
     if (width < config.icon_size)
         width = config.icon_size;
     footer.background = render_highlight(width, footer.text.h + 24, &footer.rect);
@@ -481,8 +481,35 @@ static void position_footer(Entry *root, int buttons)
     }
     footer.rect.x = (geo.screen_width - footer.rect.w) / 2;
     footer.rect.y = y;
-    footer.text.x = (geo.screen_width - footer.text.w) / 2;
+    footer.text.x = (geo.screen_width - footer.text.w + footer.text.h) / 2;
     footer.text.y = y + (footer.rect.h - footer.text.h) / 2;
+}
+
+static void draw_footer(void)
+{
+    Uint8 alpha = footer.focused ? 255 : 185;
+    SDL_SetTextureAlphaMod(footer.background, footer.focused ? 255 : 96);
+    SDL_SetTextureAlphaMod(footer.label, alpha);
+    SDL_RenderCopy(renderer, footer.background, NULL, &footer.rect);
+    SDL_RenderCopy(renderer, footer.label, NULL, &footer.text);
+
+    // Draw the arrow independently of the glyphs in the configured font.
+    int unit = footer.text.h / 4;
+    int x = footer.text.x - 3*unit;
+    int y = footer.text.y + footer.text.h / 2;
+    SDL_Color old, color = config.title_font_color;
+    SDL_BlendMode blend;
+    SDL_GetRenderDrawColor(renderer, &old.r, &old.g, &old.b, &old.a);
+    SDL_GetRenderDrawBlendMode(renderer, &blend);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, alpha);
+    for (int i = -1; i <= 1; i++) {
+        SDL_RenderDrawLine(renderer, x, y+i, x + 2*unit, y+i);
+        SDL_RenderDrawLine(renderer, x, y+i, x + unit, y+i - unit);
+        SDL_RenderDrawLine(renderer, x, y+i, x + unit, y+i + unit);
+    }
+    SDL_SetRenderDrawBlendMode(renderer, blend);
+    SDL_SetRenderDrawColor(renderer, old.r, old.g, old.b, old.a);
 }
 
 static bool footer_input(SDL_Keycode key)
@@ -919,12 +946,8 @@ static void draw_screen()
                 SDL_RenderCopy(renderer, clk->date_texture, NULL, &clk->date_rect);
         }
 
-        if (footer.label) {
-            SDL_SetTextureAlphaMod(footer.background, footer.focused ? 255 : 96);
-            SDL_SetTextureAlphaMod(footer.label, footer.focused ? 255 : 185);
-            SDL_RenderCopy(renderer, footer.background, NULL, &footer.rect);
-            SDL_RenderCopy(renderer, footer.label, NULL, &footer.text);
-        }
+        if (footer.label)
+            draw_footer();
 
         // Draw highlight
         if (config.highlight && !footer.focused)
