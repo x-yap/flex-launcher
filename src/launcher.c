@@ -385,6 +385,7 @@ static void cleanup()
     Menu *menu = config.first_menu;
     Menu *tmp_menu = NULL;
     for (size_t i = 0; i < config.num_menus; i++) {
+        free(menu->back_button_text);
         free(menu->name);
         entry = menu->first_entry;
         for(size_t j = 0; j < menu->num_entries; j++) {
@@ -423,11 +424,98 @@ static void cleanup()
         disconnect_gamepad(-1, false, true);
 }
 
+// Keep footer focus separate so Up restores the previous tile.
+static struct {
+    SDL_Texture *label, *background;
+    SDL_Rect text, rect;
+    bool focused;
+} footer;
+
+static void prepare_footer(void)
+{
+    if (footer.label)
+        SDL_DestroyTexture(footer.label);
+    if (footer.background)
+        SDL_DestroyTexture(footer.background);
+    memset(&footer, 0, sizeof(footer));
+    if (!current_menu->show_back_button || !current_menu->back || current_menu == default_menu)
+        return;
+
+    const char *label = current_menu->back_button_text;
+    int height;
+    footer.label = render_text_texture(label && *label ? label : "Back",
+                                       &title_info, &footer.text, &height);
+    int width = footer.text.w + config.icon_size / 2;
+    if (width < config.icon_size)
+        width = config.icon_size;
+    footer.background = render_highlight(width, footer.text.h + 24, &footer.rect);
+}
+
+// Calculate the position after laying out the visible tiles.
+static void position_footer(Entry *root, int buttons)
+{
+    if (!footer.label)
+        return;
+    Entry *last = root;
+    for (int i = 1; i < buttons; i++)
+        last = last->next;
+    int bottom = last->icon_rect.y + config.icon_size + config.highlight_vpadding;
+    if (config.titles_enabled)
+        bottom += config.title_padding + geo.font_height;
+    int y = bottom + 24;
+    int limit = geo.screen_height - footer.rect.h - 12;
+    if (y > limit) {
+        int shift = y - limit;
+        if (shift > root->icon_rect.y - config.highlight_vpadding) {
+            log_error("Not enough space for Back button");
+            SDL_DestroyTexture(footer.label);
+            footer.label = NULL;
+            return;
+        }
+        for (Entry *item = root; buttons > 0; buttons--, item = item->next) {
+            item->icon_rect.y -= shift;
+            if (config.titles_enabled)
+                item->text_rect.y -= shift;
+        }
+        y = limit;
+    }
+    footer.rect.x = (geo.screen_width - footer.rect.w) / 2;
+    footer.rect.y = y;
+    footer.text.x = (geo.screen_width - footer.text.w) / 2;
+    footer.text.y = y + (footer.rect.h - footer.text.h) / 2;
+}
+
+static bool footer_input(SDL_Keycode key)
+{
+    if (!footer.label)
+        return false;
+    if (footer.focused) {
+        if (key == SDLK_RETURN)
+            load_back_menu(current_menu);
+        else if (key == SDLK_UP)
+            footer.focused = false;
+        else if (key != SDLK_LEFT && key != SDLK_RIGHT && key != SDLK_DOWN)
+            return false;
+        return true;
+    }
+    if (key == SDLK_DOWN) {
+        if (current_menu->highlight_position / (unsigned int) geo.num_columns <
+            (unsigned int) (geo.num_buttons - 1) / (unsigned int) geo.num_columns)
+            return false;
+        footer.focused = true;
+        return true;
+    }
+    return false;
+}
+
 // A function to handle key presses from keyboard
 static void handle_keypress(SDL_Keysym *key)
 {
     if (config.debug)
         log_debug("Key %s (#%X) detected", SDL_GetKeyName(key->sym), key->sym);
+
+    if (footer_input(key->sym))
+        return;
 
     // Check default keys
     if (key->sym == SDLK_LEFT)
@@ -611,6 +699,7 @@ static int load_menu(Menu *menu, bool set_back_menu, bool reset_position)
     // Set menu properties
     if (set_back_menu)
         current_menu->back = previous_menu;
+    prepare_footer();
 
     if (reset_position) {
         current_entry = current_menu->first_entry;
@@ -669,6 +758,7 @@ static void calculate_button_geometry(Entry *entry, int buttons)
     geo.num_columns = columns;
     geo.num_rows = rows;
 
+    Entry *root = entry;
     // Assign values to entries
     for (int i = 0; i < geo.num_buttons; i++) {
             int row_size = MIN(columns, buttons - (i / columns)*columns);
@@ -683,6 +773,7 @@ static void calculate_button_geometry(Entry *entry, int buttons)
                                  config.title_padding;
             entry = entry->next;
     }
+    position_footer(root, buttons);
 }
 
 // A function to move the highlight to the current entry
@@ -828,8 +919,15 @@ static void draw_screen()
                 SDL_RenderCopy(renderer, clk->date_texture, NULL, &clk->date_rect);
         }
 
+        if (footer.label) {
+            SDL_SetTextureAlphaMod(footer.background, footer.focused ? 255 : 96);
+            SDL_SetTextureAlphaMod(footer.label, footer.focused ? 255 : 185);
+            SDL_RenderCopy(renderer, footer.background, NULL, &footer.rect);
+            SDL_RenderCopy(renderer, footer.label, NULL, &footer.text);
+        }
+
         // Draw highlight
-        if (config.highlight)
+        if (config.highlight && !footer.focused)
             SDL_RenderCopy(renderer,
                 highlight->texture,
                 NULL,
@@ -840,7 +938,7 @@ static void draw_screen()
         Entry *entry = current_menu->root_entry;
         SDL_Texture *icon;
         for (int i = 0; i < geo.num_buttons; i++) {
-            icon = (entry->icon_selected != NULL && i == (int) current_menu->highlight_position) ? entry->icon_selected : entry->icon;
+            icon = (!footer.focused && entry->icon_selected != NULL && i == (int) current_menu->highlight_position) ? entry->icon_selected : entry->icon;
             SDL_RenderCopy(renderer, icon, NULL, &entry->icon_rect);
             if (config.titles_enabled)
                 SDL_RenderCopy(renderer, entry->title_texture, NULL, &entry->text_rect);
@@ -866,6 +964,22 @@ static void draw_screen()
 // A function to execute the user's command
 static void execute_command(const char *command)
 {
+    if (footer.label) {
+        SDL_Keycode key = SDLK_UNKNOWN;
+        if (!strcmp(command, ":down"))
+            key = SDLK_DOWN;
+        else if (!strcmp(command, ":up"))
+            key = SDLK_UP;
+        else if (!strcmp(command, SCMD_SELECT))
+            key = SDLK_RETURN;
+        else if (!strcmp(command, SCMD_LEFT))
+            key = SDLK_LEFT;
+        else if (!strcmp(command, SCMD_RIGHT))
+            key = SDLK_RIGHT;
+        if (footer_input(key))
+            return;
+    }
+
     // Copy command into separate buffer
     char *cmd = strdup(command);
 
@@ -1420,7 +1534,7 @@ int main(int argc, char *argv[])
                     break;
                 
                 case SDL_MOUSEBUTTONDOWN:
-                    if (config.mouse_select && event.button.button == SDL_BUTTON_LEFT) {
+                    if (config.mouse_select && event.button.button == SDL_BUTTON_LEFT && !footer_input(SDLK_RETURN)) {
                         ticks.last_input = ticks.main;
                         execute_command(current_entry->cmd);
                     }
