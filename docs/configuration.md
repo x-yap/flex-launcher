@@ -645,7 +645,7 @@ Flex Launcher offers a simple clock widget which can show the current time and d
 
 ### Optional submenu Back button
 
-Add these settings to a submenu to display a compact button below the
+Add these settings to a submenu to display a compact button with a centered icon and label below the
 entries. The button occupies no tile or page slot. Remove any manual
 `:back` entry in that menu if you want only one way back on screen.
 
