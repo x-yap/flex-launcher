@@ -386,6 +386,7 @@ static void cleanup()
     Menu *tmp_menu = NULL;
     for (size_t i = 0; i < config.num_menus; i++) {
         free(menu->back_button_text);
+        free(menu->exit_button_text);
         free(menu->name);
         entry = menu->first_entry;
         for(size_t j = 0; j < menu->num_entries; j++) {
@@ -438,12 +439,15 @@ static void prepare_footer(void)
     if (footer.background)
         SDL_DestroyTexture(footer.background);
     memset(&footer, 0, sizeof(footer));
-    if (!current_menu->show_back_button || !current_menu->back || current_menu == default_menu)
+    bool home = current_menu == default_menu;
+    if (home ? !current_menu->show_exit_button : (!current_menu->show_back_button || !current_menu->back))
         return;
 
-    const char *label = current_menu->back_button_text;
+    const char *label = home ? current_menu->exit_button_text : current_menu->back_button_text;
+    if (!label || !*label)
+        label = home ? "Exit" : "Back";
     int height;
-    footer.label = render_text_texture(label && *label ? label : "Back",
+    footer.label = render_text_texture(label,
                                        &title_info, &footer.text, &height);
     int width = footer.text.w + footer.text.h + config.icon_size / 2;
     if (width < config.icon_size)
@@ -467,7 +471,7 @@ static void position_footer(Entry *root, int buttons)
     if (y > limit) {
         int shift = y - limit;
         if (shift > root->icon_rect.y - config.highlight_vpadding) {
-            log_error("Not enough space for Back button");
+            log_error("Not enough space for menu footer");
             SDL_DestroyTexture(footer.label);
             footer.label = NULL;
             return;
@@ -504,9 +508,15 @@ static void draw_footer(void)
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, alpha);
     for (int i = -1; i <= 1; i++) {
-        SDL_RenderDrawLine(renderer, x, y+i, x + 2*unit, y+i);
-        SDL_RenderDrawLine(renderer, x, y+i, x + unit, y+i - unit);
-        SDL_RenderDrawLine(renderer, x, y+i, x + unit, y+i + unit);
+        if (current_menu == default_menu) {
+            SDL_RenderDrawLine(renderer, x, y+i-unit, x + 2*unit, y+i+unit);
+            SDL_RenderDrawLine(renderer, x, y+i+unit, x + 2*unit, y+i-unit);
+        }
+        else {
+            SDL_RenderDrawLine(renderer, x, y+i, x + 2*unit, y+i);
+            SDL_RenderDrawLine(renderer, x, y+i, x + unit, y+i - unit);
+            SDL_RenderDrawLine(renderer, x, y+i, x + unit, y+i + unit);
+        }
     }
     SDL_SetRenderDrawBlendMode(renderer, blend);
     SDL_SetRenderDrawColor(renderer, old.r, old.g, old.b, old.a);
@@ -517,8 +527,12 @@ static bool footer_input(SDL_Keycode key)
     if (!footer.label)
         return false;
     if (footer.focused) {
-        if (key == SDLK_RETURN)
-            load_back_menu(current_menu);
+        if (key == SDLK_RETURN) {
+            if (current_menu == default_menu)
+                quit(EXIT_SUCCESS);
+            else
+                load_back_menu(current_menu);
+        }
         else if (key == SDLK_UP)
             footer.focused = false;
         else if (key != SDLK_LEFT && key != SDLK_RIGHT && key != SDLK_DOWN)

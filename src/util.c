@@ -455,6 +455,16 @@ int config_handler(void *user, const char *section, const char *name, const char
             return 0;
         }
 
+        if (!strchr(value, ';') && MATCH(name, "ShowExitButton")) {
+            convert_bool(value, &menu->show_exit_button);
+            return 0;
+        }
+        if (!strchr(value, ';') && MATCH(name, "ExitButtonText")) {
+            free(menu->exit_button_text);
+            menu->exit_button_text = strdup(value);
+            return 0;
+        }
+
         // Parse entry line for title, icon path, command
         char *string = (char*) value;
         char *token;
