@@ -155,6 +155,9 @@ Entry2=Restart;/path/to/restart.png;:restart
 Entry3=Sleep;/path/to/sleep.png;:sleep
 ```
 
+The rounded popup shows each entry icon beside its label. A light row marks
+the selection. Clicking the outer padding dismisses the menu.
+
 Both referenced menus must contain entries and both header icons must load;
 otherwise the header is disabled with an error in the log. Menus must fit on
 screen. The clock uses its usual settings; right-aligned time and date leave

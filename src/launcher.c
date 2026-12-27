@@ -559,7 +559,9 @@ static bool footer_input(SDL_Keycode key)
 typedef struct {
     Menu *menu;
     SDL_Texture *icon;
-    SDL_Texture **labels;
+    SDL_Texture **labels, **symbols;
+    SDL_Texture *surface, *selection;
+    SDL_Rect panel;
     SDL_Rect *label_rects;
     SDL_Rect button;
 } HeaderMenu;
@@ -568,6 +570,27 @@ static int header_focus = -1; // -1: tiles, 0: system, 1: power
 static int header_row = -1;   // -1: icon, otherwise an open menu item
 static int header_unit, header_button_size;
 
+static int popup_padding;
+
+static SDL_Texture *popup_shape(int width, int height, int radius, bool panel)
+{
+    char svg[512];
+    snprintf(svg, sizeof(svg),
+        "<svg width='%d' height='%d'><rect width='%d' height='%d' rx='%d' fill='%s'/>"
+        "<rect x='1' y='1' width='%d' height='%d' rx='%d' fill='%s'/></svg>",
+        width, height, width, height, radius, panel ? "#49494e" : "#f4f4f6",
+        width-2, height-2, radius-1, panel ? "#1c1c20" : "#f4f4f6");
+    SDL_Rect bounds;
+    return rasterize_svg(svg, width, height, &bounds);
+}
+
+static SDL_Rect popup_row(const HeaderMenu *h, int index)
+{
+    return (SDL_Rect){h->panel.x + popup_padding,
+                      h->panel.y + popup_padding + index * header_unit,
+                      h->panel.w - 2 * popup_padding, header_unit};
+}
+
 static void init_header(void)
 {
     if (!config.header_enabled)
@@ -575,6 +598,7 @@ static void init_header(void)
     header_unit = geo.screen_height / 18;
     if (header_unit < 32) header_unit = 32;
     if (header_unit > 64) header_unit = 64;
+    popup_padding = header_unit / 5;
     header_button_size = header_unit;
     if (config.clock_enabled && config.clock_show_date && config.clock_alignment == ALIGNMENT_RIGHT)
         header_button_size = header_unit * 7 / 6;
@@ -590,20 +614,25 @@ static void init_header(void)
         }
         Menu *m = header_menus[i].menu;
         int margin = config.clock_enabled ? config.clock_margin : geo.screen_height / 20;
-        if (m->num_entries > (unsigned int)((geo.screen_height - margin - header_button_size - 8) / header_unit)) {
+        if (m->num_entries > (unsigned int)((geo.screen_height - margin - header_button_size - 3 * popup_padding) / header_unit)) {
             log_error("Header menu is too tall for the screen; disabling header");
             config.header_enabled = false;
             return;
         }
         header_menus[i].labels = calloc(m->num_entries, sizeof(SDL_Texture *));
         header_menus[i].label_rects = calloc(m->num_entries, sizeof(SDL_Rect));
-        if (!header_menus[i].labels || !header_menus[i].label_rects)
+        header_menus[i].symbols = calloc(m->num_entries, sizeof(SDL_Texture *));
+        if (!header_menus[i].symbols || !header_menus[i].labels || !header_menus[i].label_rects)
             log_fatal("Could not allocate header labels");
+        SDL_Color white = {255,255,255,255};
         TextInfo info = title_info;
+        info.color = &white;
+        info.shadow = false;
         info.max_width = geo.screen_width / 3;
         info.oversize_mode = OVERSIZE_SHRINK;
         Entry *entry = m->first_entry;
         for (unsigned int j = 0; j < m->num_entries; j++, entry = entry->next) {
+            header_menus[i].symbols[j] = load_texture_from_file(entry->icon_path);
             header_menus[i].labels[j] = render_text_texture(entry->title, &info,
                 &header_menus[i].label_rects[j], NULL);
             if (!header_menus[i].labels[j])
@@ -615,22 +644,19 @@ static void init_header(void)
         header_menus[i].button = (SDL_Rect) {geo.screen_width - margin - (2-i)*header_button_size,
                                              SDL_max(0, margin - (header_button_size - header_unit) * 4 / 5),
                                              header_button_size, header_button_size};
+        HeaderMenu *h = &header_menus[i];
+        int width = 6 * header_unit;
+        for (unsigned int j = 0; j < h->menu->num_entries; j++)
+            width = SDL_max(width, h->label_rects[j].w + 2 * header_unit);
+        width = SDL_min(width, geo.screen_width - margin);
+        h->panel = (SDL_Rect){geo.screen_width - margin - width,
+            h->button.y + h->button.h + popup_padding, width,
+            (int)h->menu->num_entries * header_unit + 2 * popup_padding};
+        h->surface = popup_shape(width, h->panel.h, 2 * popup_padding, true);
+        h->selection = popup_shape(popup_row(h, 0).w, header_unit, popup_padding, false);
+        if (!h->surface || !h->selection)
+            log_fatal("Could not render header popup");
     }
-}
-
-static SDL_Rect header_panel(int which)
-{
-    HeaderMenu *h = &header_menus[which];
-    int width = header_unit * 5;
-    for (unsigned int i = 0; i < h->menu->num_entries; i++)
-        if (h->label_rects[i].w + 32 > width) width = h->label_rects[i].w + 32;
-    if (width > geo.screen_width) width = geo.screen_width;
-    int row_height = header_unit;
-    SDL_Rect panel = {h->button.x + h->button.w - width,
-                      h->button.y + h->button.h + 8, width,
-                      (int) h->menu->num_entries * row_height};
-    if (panel.x < 0) panel.x = 0;
-    return panel;
 }
 
 static void draw_header(void)
@@ -660,17 +686,20 @@ static void draw_header(void)
     }
     if (header_focus >= 0 && header_row >= 0) {
         HeaderMenu *h = &header_menus[header_focus];
-        SDL_Rect panel = header_panel(header_focus);
-        SDL_SetRenderDrawColor(renderer, 25, 25, 25, 245);
-        SDL_RenderFillRect(renderer, &panel);
+        SDL_RenderCopy(renderer, h->surface, NULL, &h->panel);
         for (unsigned int i = 0; i < h->menu->num_entries; i++) {
-            SDL_Rect row = {panel.x, panel.y + (int)i * header_unit, panel.w, header_unit};
-            if ((int)i == header_row) {
-                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 70);
-                SDL_RenderFillRect(renderer, &row);
-            }
+            SDL_Rect row = popup_row(h, (int)i);
+            bool selected = (int)i == header_row;
+            if (selected)
+                SDL_RenderCopy(renderer, h->selection, NULL, &row);
+            int size = 3 * header_unit / 5;
+            SDL_Rect icon = {row.x + popup_padding, row.y + (row.h-size)/2, size, size};
+            if (h->symbols[i])
+                SDL_RenderCopy(renderer, h->symbols[i], NULL, &icon);
+            Uint8 shade = selected ? 24 : 232;
+            SDL_SetTextureColorMod(h->labels[i], shade, shade, shade);
             SDL_Rect text = h->label_rects[i];
-            text.x = row.x + 16;
+            text.x = icon.x + size + popup_padding;
             text.y = row.y + (row.h - text.h) / 2;
             SDL_RenderCopy(renderer, h->labels[i], NULL, &text);
         }
@@ -723,7 +752,8 @@ static bool header_click(int x, int y)
         }
     }
     if (header_focus >= 0 && header_row >= 0) {
-        SDL_Rect panel = header_panel(header_focus);
+        SDL_Rect panel = popup_row(&header_menus[header_focus], 0);
+        panel.h = (int)header_menus[header_focus].menu->num_entries * header_unit;
         if (SDL_PointInRect(&point, &panel)) {
             header_row = (y - panel.y) / header_unit;
             header_input(SDLK_RETURN);
