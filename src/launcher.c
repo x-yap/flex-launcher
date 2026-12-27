@@ -566,7 +566,7 @@ typedef struct {
 static HeaderMenu header_menus[2];
 static int header_focus = -1; // -1: tiles, 0: system, 1: power
 static int header_row = -1;   // -1: icon, otherwise an open menu item
-static int header_unit;
+static int header_unit, header_button_size;
 
 static void init_header(void)
 {
@@ -575,6 +575,9 @@ static void init_header(void)
     header_unit = geo.screen_height / 18;
     if (header_unit < 32) header_unit = 32;
     if (header_unit > 64) header_unit = 64;
+    header_button_size = header_unit;
+    if (config.clock_enabled && config.clock_show_date && config.clock_alignment == ALIGNMENT_RIGHT)
+        header_button_size = header_unit * 7 / 6;
     const char *names[] = {config.header_system_menu, config.header_power_menu};
     const char *icons[] = {config.header_system_icon, config.header_power_icon};
     for (int i = 0; i < 2; i++) {
@@ -587,7 +590,7 @@ static void init_header(void)
         }
         Menu *m = header_menus[i].menu;
         int margin = config.clock_enabled ? config.clock_margin : geo.screen_height / 20;
-        if (m->num_entries > (unsigned int)((geo.screen_height - margin - header_unit - 8) / header_unit)) {
+        if (m->num_entries > (unsigned int)((geo.screen_height - margin - header_button_size - 8) / header_unit)) {
             log_error("Header menu is too tall for the screen; disabling header");
             config.header_enabled = false;
             return;
@@ -609,8 +612,9 @@ static void init_header(void)
     }
     int margin = config.clock_enabled ? config.clock_margin : geo.screen_height / 20;
     for (int i = 0; i < 2; i++) {
-        header_menus[i].button = (SDL_Rect) {geo.screen_width - margin - (2-i)*header_unit,
-                                             margin, header_unit, header_unit};
+        header_menus[i].button = (SDL_Rect) {geo.screen_width - margin - (2-i)*header_button_size,
+                                             SDL_max(0, margin - (header_button_size - header_unit) * 4 / 5),
+                                             header_button_size, header_button_size};
     }
 }
 
@@ -647,8 +651,11 @@ static void draw_header(void)
                                    r.x + radius + dx, r.y + radius + y);
             }
         }
-        r.x += header_unit / 8; r.y += header_unit / 8;
-        r.w -= header_unit / 4; r.h -= header_unit / 4;
+        int inset = header_button_size / 8;
+        r.x += inset;
+        r.y += inset;
+        r.w -= 2 * inset;
+        r.h -= 2 * inset;
         SDL_RenderCopy(renderer, header_menus[i].icon, NULL, &r);
     }
     if (header_focus >= 0 && header_row >= 0) {
@@ -1135,7 +1142,7 @@ static void draw_screen()
         if (config.clock_enabled) {
             SDL_Rect time_rect = clk->time_rect;
             if (config.header_enabled && config.clock_alignment == ALIGNMENT_RIGHT)
-                time_rect.x -= 2 * header_unit + header_unit / 4;
+                time_rect.x -= 2 * header_button_size + header_unit / 4;
             SDL_RenderCopy(renderer, clk->time_texture, NULL, &time_rect);
             if (config.clock_show_date) {
                 SDL_Rect date_rect = clk->date_rect;

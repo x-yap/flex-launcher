@@ -158,7 +158,7 @@ Entry3=Sleep;/path/to/sleep.png;:sleep
 Both referenced menus must contain entries and both header icons must load;
 otherwise the header is disabled with an error in the log. Menus must fit on
 screen. The clock uses its usual settings; right-aligned time and date leave
-space for the buttons. With ShowDate=true the date appears at two thirds of the time size below it. A circle marks the focused icon. From a tile in the top row, press Up to focus System,
+space for the buttons. With ShowDate=true the date appears at two thirds of the time size below it. A circle marks the focused icon. A right-aligned clock with date enlarges the buttons to fit both lines. Use tightly cropped square artwork. From a tile in the top row, press Up to focus System,
 Left/Right to choose a button, and Enter to open it. Use Up/Down and Enter
 to choose an action; Back or Escape closes the list and Down from a focused
 button returns to the previous tile. The same configured gamepad commands
