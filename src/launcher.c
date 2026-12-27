@@ -640,7 +640,12 @@ static void draw_header(void)
         SDL_Rect r = header_menus[i].button;
         if (header_focus == i) {
             SDL_SetRenderDrawColor(renderer, 255, 255, 255, 70);
-            SDL_RenderFillRect(renderer, &r);
+            int radius = r.w / 2;
+            for (int y = -radius; y <= radius; y++) {
+                int dx = (int) SDL_sqrt(radius * radius - y * y);
+                SDL_RenderDrawLine(renderer, r.x + radius - dx, r.y + radius + y,
+                                   r.x + radius + dx, r.y + radius + y);
+            }
         }
         r.x += header_unit / 8; r.y += header_unit / 8;
         r.w -= header_unit / 4; r.h -= header_unit / 4;
@@ -1134,8 +1139,13 @@ static void draw_screen()
             SDL_RenderCopy(renderer, clk->time_texture, NULL, &time_rect);
             if (config.clock_show_date) {
                 SDL_Rect date_rect = clk->date_rect;
-                if (config.header_enabled && config.clock_alignment == ALIGNMENT_RIGHT)
-                    date_rect.x -= 2 * header_unit + header_unit / 4;
+                if (config.header_enabled && config.clock_alignment == ALIGNMENT_RIGHT) {
+                    // Keep the smaller date aligned with the right edge of the time.
+                    date_rect.w = date_rect.w * 2 / 3;
+                    date_rect.h = date_rect.h * 2 / 3;
+                    date_rect.x = time_rect.x + time_rect.w - date_rect.w;
+                    date_rect.y = time_rect.y + time_rect.h - clk->y_offset / 2;
+                }
                 SDL_RenderCopy(renderer, clk->date_texture, NULL, &date_rect);
             }
         }
