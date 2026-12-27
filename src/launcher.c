@@ -235,8 +235,8 @@ static void create_window()
     window = SDL_CreateWindow(PROJECT_NAME,
                  SDL_WINDOWPOS_UNDEFINED,
                  SDL_WINDOWPOS_UNDEFINED,
-                 0,
-                 0,
+                 geo.screen_width,
+                 geo.screen_height,
                  SDL_WINDOW_FULLSCREEN_DESKTOP
              );
     if (window == NULL)
@@ -371,6 +371,10 @@ static void cleanup()
     free(config.exe_path);
     free(config.slideshow_directory);
     free(config.clock_font_path);
+    free(config.header_system_menu);
+    free(config.header_power_menu);
+    free(config.header_system_icon);
+    free(config.header_power_icon);
     free(config.gamepad_mappings_file);
     free(config.startup_cmd);
     free(config.quit_cmd);
@@ -551,13 +555,180 @@ static bool footer_input(SDL_Keycode key)
     return false;
 }
 
+// Header menus refer to ordinary configured menus, but render them as overlays.
+typedef struct {
+    Menu *menu;
+    SDL_Texture *icon;
+    SDL_Texture **labels;
+    SDL_Rect *label_rects;
+    SDL_Rect button;
+} HeaderMenu;
+static HeaderMenu header_menus[2];
+static int header_focus = -1; // -1: tiles, 0: system, 1: power
+static int header_row = -1;   // -1: icon, otherwise an open menu item
+static int header_unit;
+
+static void init_header(void)
+{
+    if (!config.header_enabled)
+        return;
+    header_unit = geo.screen_height / 18;
+    if (header_unit < 32) header_unit = 32;
+    if (header_unit > 64) header_unit = 64;
+    const char *names[] = {config.header_system_menu, config.header_power_menu};
+    const char *icons[] = {config.header_system_icon, config.header_power_icon};
+    for (int i = 0; i < 2; i++) {
+        if (!names[i] || !icons[i] || !(header_menus[i].menu = get_menu(names[i])) ||
+            !header_menus[i].menu->num_entries ||
+            !(header_menus[i].icon = load_texture_from_file(icons[i]))) {
+            log_error("Header requires two nonempty menus and valid icon paths; disabling header");
+            config.header_enabled = false;
+            return;
+        }
+        Menu *m = header_menus[i].menu;
+        int margin = config.clock_enabled ? config.clock_margin : geo.screen_height / 20;
+        if (m->num_entries > (unsigned int)((geo.screen_height - margin - header_unit - 8) / header_unit)) {
+            log_error("Header menu is too tall for the screen; disabling header");
+            config.header_enabled = false;
+            return;
+        }
+        header_menus[i].labels = calloc(m->num_entries, sizeof(SDL_Texture *));
+        header_menus[i].label_rects = calloc(m->num_entries, sizeof(SDL_Rect));
+        if (!header_menus[i].labels || !header_menus[i].label_rects)
+            log_fatal("Could not allocate header labels");
+        TextInfo info = title_info;
+        info.max_width = geo.screen_width / 3;
+        info.oversize_mode = OVERSIZE_SHRINK;
+        Entry *entry = m->first_entry;
+        for (unsigned int j = 0; j < m->num_entries; j++, entry = entry->next) {
+            header_menus[i].labels[j] = render_text_texture(entry->title, &info,
+                &header_menus[i].label_rects[j], NULL);
+            if (!header_menus[i].labels[j])
+                log_fatal("Could not render header label");
+        }
+    }
+    int margin = config.clock_enabled ? config.clock_margin : geo.screen_height / 20;
+    for (int i = 0; i < 2; i++) {
+        header_menus[i].button = (SDL_Rect) {geo.screen_width - margin - (2-i)*header_unit,
+                                             margin, header_unit, header_unit};
+    }
+}
+
+static SDL_Rect header_panel(int which)
+{
+    HeaderMenu *h = &header_menus[which];
+    int width = header_unit * 5;
+    for (unsigned int i = 0; i < h->menu->num_entries; i++)
+        if (h->label_rects[i].w + 32 > width) width = h->label_rects[i].w + 32;
+    if (width > geo.screen_width) width = geo.screen_width;
+    int row_height = header_unit;
+    SDL_Rect panel = {h->button.x + h->button.w - width,
+                      h->button.y + h->button.h + 8, width,
+                      (int) h->menu->num_entries * row_height};
+    if (panel.x < 0) panel.x = 0;
+    return panel;
+}
+
+static void draw_header(void)
+{
+    SDL_Color old;
+    SDL_BlendMode blend;
+    SDL_GetRenderDrawColor(renderer, &old.r, &old.g, &old.b, &old.a);
+    SDL_GetRenderDrawBlendMode(renderer, &blend);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    for (int i = 0; i < 2; i++) {
+        SDL_Rect r = header_menus[i].button;
+        if (header_focus == i) {
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 70);
+            SDL_RenderFillRect(renderer, &r);
+        }
+        r.x += header_unit / 8; r.y += header_unit / 8;
+        r.w -= header_unit / 4; r.h -= header_unit / 4;
+        SDL_RenderCopy(renderer, header_menus[i].icon, NULL, &r);
+    }
+    if (header_focus >= 0 && header_row >= 0) {
+        HeaderMenu *h = &header_menus[header_focus];
+        SDL_Rect panel = header_panel(header_focus);
+        SDL_SetRenderDrawColor(renderer, 25, 25, 25, 245);
+        SDL_RenderFillRect(renderer, &panel);
+        for (unsigned int i = 0; i < h->menu->num_entries; i++) {
+            SDL_Rect row = {panel.x, panel.y + (int)i * header_unit, panel.w, header_unit};
+            if ((int)i == header_row) {
+                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 70);
+                SDL_RenderFillRect(renderer, &row);
+            }
+            SDL_Rect text = h->label_rects[i];
+            text.x = row.x + 16;
+            text.y = row.y + (row.h - text.h) / 2;
+            SDL_RenderCopy(renderer, h->labels[i], NULL, &text);
+        }
+    }
+    SDL_SetRenderDrawBlendMode(renderer, blend);
+    SDL_SetRenderDrawColor(renderer, old.r, old.g, old.b, old.a);
+}
+
+static bool header_input(SDL_Keycode key)
+{
+    if (!config.header_enabled) return false;
+    if (header_focus < 0) {
+        if (key == SDLK_UP && !footer.focused &&
+            current_menu->highlight_position < (unsigned int)geo.num_columns) {
+            header_focus = 0;
+            return true;
+        }
+        return false;
+    }
+    if (header_row >= 0) {
+        if (key == SDLK_UP && header_row > 0) header_row--;
+        else if (key == SDLK_UP) header_row = -1;
+        else if (key == SDLK_DOWN && header_row + 1 < (int)header_menus[header_focus].menu->num_entries) header_row++;
+        else if (key == SDLK_RETURN) {
+            Entry *entry = header_menus[header_focus].menu->first_entry;
+            for (int i = 0; i < header_row; i++) entry = entry->next;
+            header_focus = header_row = -1;
+            execute_command(entry->cmd);
+        }
+        else if (key == SDLK_BACKSPACE || key == SDLK_ESCAPE) header_row = -1;
+        return true;
+    }
+    if (key == SDLK_LEFT) header_focus = 0;
+    else if (key == SDLK_RIGHT) header_focus = 1;
+    else if (key == SDLK_RETURN) header_row = 0;
+    else if (key == SDLK_DOWN || key == SDLK_BACKSPACE || key == SDLK_ESCAPE) header_focus = -1;
+    else return false;
+    return true;
+}
+
+static bool header_click(int x, int y)
+{
+    if (!config.header_enabled) return false;
+    SDL_Point point = {x, y};
+    for (int i = 0; i < 2; i++) {
+        if (SDL_PointInRect(&point, &header_menus[i].button)) {
+            if (header_focus == i && header_row >= 0) header_row = -1;
+            else { header_focus = i; header_row = 0; footer.focused = false; }
+            return true;
+        }
+    }
+    if (header_focus >= 0 && header_row >= 0) {
+        SDL_Rect panel = header_panel(header_focus);
+        if (SDL_PointInRect(&point, &panel)) {
+            header_row = (y - panel.y) / header_unit;
+            header_input(SDLK_RETURN);
+        } else header_focus = header_row = -1;
+        return true;
+    }
+    if (header_focus >= 0) { header_focus = -1; return true; }
+    return false;
+}
+
 // A function to handle key presses from keyboard
 static void handle_keypress(SDL_Keysym *key)
 {
     if (config.debug)
         log_debug("Key %s (#%X) detected", SDL_GetKeyName(key->sym), key->sym);
 
-    if (footer_input(key->sym))
+    if (header_input(key->sym) || footer_input(key->sym))
         return;
 
     // Check default keys
@@ -957,16 +1128,23 @@ static void draw_screen()
 
         // Draw clock
         if (config.clock_enabled) {
-            SDL_RenderCopy(renderer, clk->time_texture, NULL, &clk->time_rect);
-            if (config.clock_show_date)
-                SDL_RenderCopy(renderer, clk->date_texture, NULL, &clk->date_rect);
+            SDL_Rect time_rect = clk->time_rect;
+            if (config.header_enabled && config.clock_alignment == ALIGNMENT_RIGHT)
+                time_rect.x -= 2 * header_unit + header_unit / 4;
+            SDL_RenderCopy(renderer, clk->time_texture, NULL, &time_rect);
+            if (config.clock_show_date) {
+                SDL_Rect date_rect = clk->date_rect;
+                if (config.header_enabled && config.clock_alignment == ALIGNMENT_RIGHT)
+                    date_rect.x -= 2 * header_unit + header_unit / 4;
+                SDL_RenderCopy(renderer, clk->date_texture, NULL, &date_rect);
+            }
         }
 
         if (footer.label)
             draw_footer();
 
         // Draw highlight
-        if (config.highlight && !footer.focused)
+        if (config.highlight && !footer.focused && header_focus < 0)
             SDL_RenderCopy(renderer,
                 highlight->texture,
                 NULL,
@@ -977,12 +1155,15 @@ static void draw_screen()
         Entry *entry = current_menu->root_entry;
         SDL_Texture *icon;
         for (int i = 0; i < geo.num_buttons; i++) {
-            icon = (!footer.focused && entry->icon_selected != NULL && i == (int) current_menu->highlight_position) ? entry->icon_selected : entry->icon;
+            icon = (!footer.focused && header_focus < 0 && entry->icon_selected != NULL && i == (int) current_menu->highlight_position) ? entry->icon_selected : entry->icon;
             SDL_RenderCopy(renderer, icon, NULL, &entry->icon_rect);
             if (config.titles_enabled)
                 SDL_RenderCopy(renderer, entry->title_texture, NULL, &entry->text_rect);
             entry = entry-> next;
         }
+
+        if (config.header_enabled)
+            draw_header();
 
         // Draw screensaver
         if (state.screensaver_active)
@@ -1003,7 +1184,7 @@ static void draw_screen()
 // A function to execute the user's command
 static void execute_command(const char *command)
 {
-    if (footer.label) {
+    if (config.header_enabled || footer.label) {
         SDL_Keycode key = SDLK_UNKNOWN;
         if (!strcmp(command, ":down"))
             key = SDLK_DOWN;
@@ -1015,7 +1196,9 @@ static void execute_command(const char *command)
             key = SDLK_LEFT;
         else if (!strcmp(command, SCMD_RIGHT))
             key = SDLK_RIGHT;
-        if (footer_input(key))
+        else if (!strcmp(command, SCMD_BACK))
+            key = SDLK_BACKSPACE;
+        if (header_input(key) || footer_input(key))
             return;
     }
 
@@ -1553,6 +1736,8 @@ int main(int argc, char *argv[])
     if (error)
         log_fatal("Could not load default menu %s", config.default_menu);
 
+    init_header();
+
     // Execute startup command
     if (config.startup_cmd != NULL)
         execute_command(config.startup_cmd);
@@ -1573,7 +1758,10 @@ int main(int argc, char *argv[])
                     break;
                 
                 case SDL_MOUSEBUTTONDOWN:
-                    if (config.mouse_select && event.button.button == SDL_BUTTON_LEFT && !footer_input(SDLK_RETURN)) {
+                    if (event.button.button == SDL_BUTTON_LEFT && header_click(event.button.x, event.button.y)) {
+                        ticks.last_input = ticks.main;
+                    }
+                    else if (config.mouse_select && event.button.button == SDL_BUTTON_LEFT && !footer_input(SDLK_RETURN)) {
                         ticks.last_input = ticks.main;
                         execute_command(current_entry->cmd);
                     }

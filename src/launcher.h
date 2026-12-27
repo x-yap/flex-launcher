@@ -311,6 +311,11 @@ typedef struct {
     char *exe_path;
     Menu *first_menu;
     size_t num_menus;
+    bool header_enabled;
+    char *header_system_menu;
+    char *header_power_menu;
+    char *header_system_icon;
+    char *header_power_icon;
     bool clock_enabled;
     bool clock_show_date;
     Alignment clock_alignment;

@@ -126,3 +126,41 @@ Flex Launcher is made possible by the following projects:
 - [Numix icons](https://github.com/numixproject)
 
 The design of Flex Launcher was strongly influenced by the excellent desktop application launcher [xlunch](https://github.com/Tomas-M/xlunch).
+
+### Optional header menus
+
+The integration branch supports two compact header buttons. The buttons use
+ordinary menu sections, so each action keeps its existing command semantics.
+The header is disabled unless configured. For example:
+
+```ini
+[Clock]
+Enabled=true
+Alignment=Right
+ShowDate=false
+
+[Header]
+Enabled=true
+SystemMenu=System
+PowerMenu=Power
+SystemIcon=/path/to/system.png
+PowerIcon=/path/to/power.png
+
+[System]
+Entry1=Settings;/path/to/settings.png;/path/to/settings-command
+
+[Power]
+Entry1=Power Off;/path/to/power.png;:shutdown
+Entry2=Restart;/path/to/restart.png;:restart
+Entry3=Sleep;/path/to/sleep.png;:sleep
+```
+
+Both referenced menus must contain entries and both header icons must load;
+otherwise the header is disabled with an error in the log. Menus must fit on
+screen. The clock uses its usual settings; right-aligned time and date leave
+space for the buttons. From a tile in the top row, press Up to focus System,
+Left/Right to choose a button, and Enter to open it. Use Up/Down and Enter
+to choose an action; Back or Escape closes the list and Down from a focused
+button returns to the previous tile. The same configured gamepad commands
+work. A mouse click can open either icon and select a menu item even when
+`MouseSelect=false`. Disabling the header restores normal launcher navigation.

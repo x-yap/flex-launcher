@@ -321,6 +321,23 @@ int config_handler(void *user, const char *section, const char *name, const char
         }
     }
 
+    else if (MATCH(section, "Header")) {
+        if (MATCH(name, "Enabled"))
+            convert_bool(value, &config.header_enabled);
+        else if (MATCH(name, "SystemMenu"))
+            config.header_system_menu = strdup(value);
+        else if (MATCH(name, "PowerMenu"))
+            config.header_power_menu = strdup(value);
+        else if (MATCH(name, "SystemIcon")) {
+            config.header_system_icon = strdup(value);
+            clean_path(config.header_system_icon);
+        }
+        else if (MATCH(name, "PowerIcon")) {
+            config.header_power_icon = strdup(value);
+            clean_path(config.header_power_icon);
+        }
+    }
+
     else if (MATCH(section, "Clock")) {
         if (MATCH(name, SETTING_CLOCK_ENABLED))
             convert_bool(value, &config.clock_enabled);
