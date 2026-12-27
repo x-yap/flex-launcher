@@ -642,3 +642,22 @@ Transparent backgrounds can be used to implement animated backgrounds in combina
 
 ### Custom Widgets
 Flex Launcher offers a simple clock widget which can show the current time and date. For more advanced functionality, you can combine a transparent background with a third party widget program. For example, you can have a widget that displays weather, news, etc. in addition to the time. [Rainmeter](https://www.rainmeter.net/) is a popular option on Windows, and [Conky](https://github.com/brndnmtthws/conky) for Linux.
+
+### Optional submenu Back button
+
+Add these settings to a submenu to display a compact button below the
+entries. The button occupies no tile or page slot. Remove any manual
+`:back` entry in that menu if you want only one way back on screen.
+
+```ini
+[Tools]
+ShowBackButton=true
+BackButtonText=Back
+Entry1=Settings;settings.png;gnome-control-center
+```
+
+The feature is off by default. The default label is Back. Down focuses
+the button, Up restores the current tile, and Enter returns to the parent.
+For controllers bind ButtonDPadDown to `:down` and ButtonDPadUp to `:up`.
+Backspace and `:back` continue to work. The root menu has no footer.
+Leave enough vertical space for the label and its padding.

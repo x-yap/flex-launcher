@@ -417,6 +417,17 @@ int config_handler(void *user, const char *section, const char *name, const char
             }
         }
 
+        // A footer does not participate in entry numbering or pagination.
+        if (!strchr(value, ';') && MATCH(name, "ShowBackButton")) {
+            convert_bool(value, &menu->show_back_button);
+            return 0;
+        }
+        if (!strchr(value, ';') && MATCH(name, "BackButtonText")) {
+            free(menu->back_button_text);
+            menu->back_button_text = strdup(value);
+            return 0;
+        }
+
         // Parse entry line for title, icon path, command
         char *string = (char*) value;
         char *token;
