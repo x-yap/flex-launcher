@@ -156,6 +156,8 @@ typedef struct menu {
     char         *name;
     unsigned int num_entries;
     bool         show_back_button;
+    bool         show_exit_button;
+    char         *exit_button_text;
     char         *back_button_text;
     bool         rendered;
     unsigned int page;

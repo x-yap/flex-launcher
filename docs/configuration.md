@@ -659,5 +659,13 @@ Entry1=Settings;settings.png;gnome-control-center
 The feature is off by default. The default label is Back. Down focuses
 the button, Up restores the current tile, and Enter returns to the parent.
 For controllers bind ButtonDPadDown to `:down` and ButtonDPadUp to `:up`.
-Backspace and `:back` continue to work. The root menu has no footer.
+Backspace and `:back` continue to work. The default menu can instead show an Exit button.
 Leave enough vertical space for the label and its padding.
+
+### Optional Exit button
+
+In the default menu section, set `ShowExitButton=true` to add a compact
+close button. Optionally set `ExitButtonText=Exit` to customize its label.
+Remove any manual `:quit` tile to avoid showing Exit twice. The default is
+off. Down focuses Exit, Up returns to the previous tile, and Enter performs
+the same action as `:quit`. Submenus keep their own Back action.
