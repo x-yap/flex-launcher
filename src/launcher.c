@@ -578,8 +578,8 @@ static SDL_Texture *popup_shape(int width, int height, int radius, bool panel)
     snprintf(svg, sizeof(svg),
         "<svg width='%d' height='%d'><rect width='%d' height='%d' rx='%d' fill='%s'/>"
         "<rect x='1' y='1' width='%d' height='%d' rx='%d' fill='%s'/></svg>",
-        width, height, width, height, radius, panel ? "#49494e" : "#f4f4f6",
-        width-2, height-2, radius-1, panel ? "#1c1c20" : "#f4f4f6");
+        width, height, width, height, radius, panel ? "#49494e" : "#535359",
+        width-2, height-2, radius-1, panel ? "#1c1c20" : "#535359");
     SDL_Rect bounds;
     return rasterize_svg(svg, width, height, &bounds);
 }
@@ -696,7 +696,7 @@ static void draw_header(void)
             SDL_Rect icon = {row.x + popup_padding, row.y + (row.h-size)/2, size, size};
             if (h->symbols[i])
                 SDL_RenderCopy(renderer, h->symbols[i], NULL, &icon);
-            Uint8 shade = selected ? 24 : 232;
+            Uint8 shade = selected ? 255 : 232;
             SDL_SetTextureColorMod(h->labels[i], shade, shade, shade);
             SDL_Rect text = h->label_rects[i];
             text.x = icon.x + size + popup_padding;
@@ -722,7 +722,15 @@ static bool header_input(SDL_Keycode key)
     if (header_row >= 0) {
         if (key == SDLK_UP && header_row > 0) header_row--;
         else if (key == SDLK_UP) header_row = -1;
-        else if (key == SDLK_DOWN && header_row + 1 < (int)header_menus[header_focus].menu->num_entries) header_row++;
+        else if (key == SDLK_DOWN) {
+            if (++header_row >= (int)header_menus[header_focus].menu->num_entries)
+                header_focus = header_row = -1;
+        }
+        else if (key == SDLK_LEFT || key == SDLK_RIGHT) {
+            header_focus = key == SDLK_LEFT ? 0 : 1;
+            int last = (int)header_menus[header_focus].menu->num_entries - 1;
+            header_row = SDL_min(header_row, last);
+        }
         else if (key == SDLK_RETURN) {
             Entry *entry = header_menus[header_focus].menu->first_entry;
             for (int i = 0; i < header_row; i++) entry = entry->next;
