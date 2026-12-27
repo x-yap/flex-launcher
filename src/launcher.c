@@ -485,7 +485,9 @@ static void position_footer(Entry *root, int buttons)
     }
     footer.rect.x = (geo.screen_width - footer.rect.w) / 2;
     footer.rect.y = y;
-    footer.text.x = (geo.screen_width - footer.text.w + footer.text.h) / 2;
+    // The symbol spans two units and the gap before the label spans one.
+    int symbol_space = 3 * (footer.text.h / 4);
+    footer.text.x = footer.rect.x + (footer.rect.w - footer.text.w + symbol_space) / 2;
     footer.text.y = y + (footer.rect.h - footer.text.h) / 2;
 }
 
